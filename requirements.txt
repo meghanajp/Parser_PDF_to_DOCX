@@ -1,0 +1,4 @@
+pipeline
+flask
+docling
+flask_cors

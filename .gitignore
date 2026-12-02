@@ -1,0 +1,6 @@
+models/*
+__pycache__/*
+venv/*
+.dockerignore
+Dockerfile
+tesseract/*
