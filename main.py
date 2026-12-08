@@ -1,49 +1,58 @@
 from pathlib import Path
-from config import (
-    MODEL_PATH,
-    TESSERACT_PATH,
-    SAVE_MARKDOWN,
-VERIFY_OUTPUT
-)
-from extraction import extract_pdf, collect_line_cells, collect_elements
-from buildDoc import build_docx
-from verifyDoc import verify_docx
+import threading
+from mineru_client import MinerUClient
+from mineru_parser import parse_mineru_result
+from docx_builder import build_docx
 
+_build_lock = threading.Lock()
 
 def run_conversion(pdf_path: Path, out_dir: Path) -> Path:
-    target_pdf = Path(pdf_path)
+
+    print("STEP 1: Entered run_conversion()", flush=True)
+    print("PDF PATH:", pdf_path, flush=True)
+    print("PDF EXISTS:", Path(pdf_path).exists(), flush=True)
+
+    pdf_path = Path(pdf_path)
     out_dir = Path(out_dir)
 
-
-    if not target_pdf.exists():
-        raise FileNotFoundError(f"PDF file not found: {target_pdf}")
-    if not MODEL_PATH.exists():
-        raise FileNotFoundError(f"Docling model directory not found: {MODEL_PATH}")
-    if not Path(TESSERACT_PATH).exists():
-        raise FileNotFoundError(f"Tesseract executable not found: {TESSERACT_PATH}")
-
-
-    out_dir.mkdir(parents=True, exist_ok=True)
     output_docx = out_dir / "converted_document.docx"
 
+    print("STEP 2: Before MinerUClient initialization", flush=True)
 
-    result = extract_pdf(target_pdf)            # use the uploaded PDF, not PDF_FILE
-    document = result.document
+    client = MinerUClient()
 
+    print("STEP 3: MinerUClient initialized", flush=True)
 
-    if SAVE_MARKDOWN:
-        (out_dir / "converted_document.md").write_text(
-            document.export_to_markdown(), encoding="utf-8")
+    print("STEP 4: Before MinerU extract()", flush=True)
 
+    result = client.extract(pdf_path)
 
-    elements, unplaced = collect_elements(document, line_cells={})
+    print("STEP 5: MinerU extract completed", flush=True)
 
+    print("MinerU result keys:", list(result.keys()), flush=True)
 
-    build_docx(document, elements, unplaced, output_docx)   # write to this path
+    print("Images:", type(result.get("images")), flush=True)
+    print("Images content:", str(result.get("images"))[:1000], flush=True)
+    print("Output directory:", result.get("output_dir"), flush=True)
 
+    print("STEP 6: Before parse_mineru_result()", flush=True)
 
-    if VERIFY_OUTPUT:
-        verify_docx(elements, unplaced, output_docx)
+    page_sizes, elements, unplaced = parse_mineru_result(
+        result, pdf_path
+    )
 
+    print("STEP 7: After parse_mineru_result()", flush=True)
 
-    return output_docx
+    print("Before build_docx call", flush=True)
+
+    output_path = build_docx(
+        page_sizes,
+        elements,
+        unplaced,
+        output_docx
+    )
+
+    print("STEP 8: After build_docx()", flush=True)
+    print("OUTPUT:", output_path, flush=True)
+
+    return output_path

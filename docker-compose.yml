@@ -1,0 +1,21 @@
+services:
+  pdf2docx:
+    build: .
+    image: pdf2docx:latest
+    container_name: pdf2docx
+    ports:
+      - "5000:5000"
+    volumne:
+      -./generated_docs:/app/generated_docs
+    environment:
+      # the intranet MinerU server (must be reachable from this host)
+      MINERU_API_URL: "http://172.195.124.216:8003"
+      MINERU_API_MODE: "tasks"          # or "file_parse"
+      MINERU_TIER: "advanced"           # "standard" if the server rejects "advanced"
+      MINERU_FORCE_OCR: "true"
+      MINERU_TIMEOUT: "600"
+      MINERU_BYPASS_PROXY: "true"       # set "false" if MinerU is only reachable via the corporate proxy
+      MINERU_SAVE_OUTPUT: "false"       # every request is called input.pdf; don't write debug copies
+      # HTTP_PROXY: "http://proxy.company.local:8080"   # only if MINERU_BYPASS_PROXY=false
+      # HTTPS_PROXY: "http://proxy.company.local:8080"
+    restart: unless-stopped

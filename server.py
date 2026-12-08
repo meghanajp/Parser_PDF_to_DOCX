@@ -13,13 +13,6 @@ app = Flask(__name__)
 CORS(app)
 
 
-
-# Word COM and Docling/OCR are not safe to run concurrently
-convert_lock = threading.Lock()
-
-
-
-
 @app.route("/health", methods=["GET"])
 def health():
     return jsonify({"status": "ok"}), 200
@@ -30,7 +23,6 @@ def health():
 @app.route("/api/convert-pdf", methods=["POST"])
 def convert_pdf():
     pdf_data = request.get_data()
-
 
     if not pdf_data:
         return jsonify({"error": "Empty request body"}), 400
@@ -48,19 +40,20 @@ def convert_pdf():
 
             pdf_path.write_bytes(pdf_data)
 
+            output_path = run_conversion(pdf_path, out_dir)
 
-            with convert_lock:
-                output_docx = run_conversion(pdf_path, out_dir)
-                docx_bytes = output_docx.read_bytes()   # read before the temp folder is deleted
+
+            docx_bytes = output_path.read_bytes()
+            # print("Output docs", output_docx)
 
 
         # A real docx is a zip, so it starts with "PK"
         if not docx_bytes.startswith(b"PK"):
             return jsonify({"error": "Generated file is not a valid docx"}), 500
 
-
+        print("Returning response to Java")
         return Response(
-            docx_bytes,
+            response=docx_bytes,
             status=200,
             mimetype=DOCX_MIME,
             headers={

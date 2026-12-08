@@ -1,4 +1,7 @@
-pipeline
+python-docx
+pillow
+requests
+pypdfium2
 flask
-docling
 flask_cors
+gunicorn
