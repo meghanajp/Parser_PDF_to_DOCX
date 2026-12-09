@@ -62,6 +62,116 @@ def _content_text(c):
 
 
 
+def _caption_text(value):
+    """
+    Extract readable text from MinerU caption structures.
+    Supports strings, lists, and nested dictionaries.
+    """
+    if value is None:
+        return ""
+
+    if isinstance(value, str):
+        return value.strip()
+
+    if isinstance(value, (list, tuple)):
+        parts = [_caption_text(item) for item in value]
+        return " ".join(part for part in parts if part).strip()
+
+    if isinstance(value, dict):
+        # Try the common MinerU text fields first.
+        for key in ("text", "content", "latex", "value"):
+            if key in value:
+                result = _caption_text(value[key])
+                if result:
+                    return result
+
+        # Some structures store text inside lines/spans.
+        for key in ("lines", "spans", "children", "items"):
+            if key in value:
+                result = _caption_text(value[key])
+                if result:
+                    return result
+
+    return ""
+
+
+def _caption_records(value):
+    """
+    Return caption records as:
+        [(caption_text, caption_bbox), ...]
+
+    A caption bbox can be None when MinerU does not provide one.
+    """
+    records = []
+
+    if value is None:
+        return records
+
+    if isinstance(value, str):
+        text = value.strip()
+        if text:
+            records.append((text, None))
+        return records
+
+    if isinstance(value, (list, tuple)):
+        for item in value:
+            records.extend(_caption_records(item))
+        return records
+
+    if isinstance(value, dict):
+        bbox = value.get("bbox") or value.get("box")
+        text = _caption_text(value)
+
+        if text:
+            records.append((text, bbox))
+            return records
+
+        # Caption may be nested inside another object.
+        for key, child in value.items():
+            if key not in ("bbox", "box"):
+                records.extend(_caption_records(child))
+
+    return records
+
+
+def _caption_bbox_to_points(bbox, page_width, page_height):
+    """
+    Convert a MinerU bbox into PDF-point coordinates.
+
+    MinerU layout_struct bboxes in the diagnostic output are
+    normalized to the 0..1 page range.
+    """
+    if not bbox:
+        return None
+
+    try:
+        if isinstance(bbox, dict):
+            x0 = float(bbox.get("x0", bbox.get("left")))
+            y0 = float(bbox.get("y0", bbox.get("top")))
+            x1 = float(bbox.get("x1", bbox.get("right")))
+            y1 = float(bbox.get("y1", bbox.get("bottom")))
+        else:
+            x0, y0, x1, y1 = map(float, bbox[:4])
+
+        # Normalized coordinates.
+        if max(abs(x0), abs(y0), abs(x1), abs(y1)) <= 1.5:
+            x0 *= page_width
+            x1 *= page_width
+            y0 *= page_height
+            y1 *= page_height
+
+        return (
+            x0,
+            y0,
+            max(0, x1 - x0),
+            max(0, y1 - y0)
+        )
+
+    except (TypeError, ValueError, KeyError):
+        return None
+
+
+
 
 def _scale_for_page(boxes, w, h):
     """Work out whether bboxes are PDF points, 0..1, 0..1000 or pixels."""
@@ -163,17 +273,64 @@ def _from_layout(result, renderer):
                     parsed = parse_html_table(text)
                     if parsed:
                         rows, cols, cells, weights = parsed
-                        elements.append({"type": "table", "page": page_no, "layer": layer,
-                                         **geom, "rows": rows, "cols": cols, "cells": cells,
-                                         "col_weights": weights})
+                        elements.append({
+                            "type": "table",
+                            "page": page_no,
+                            "layer": layer,
+                            **geom,
+                            "rows": rows,
+                            "cols": cols,
+                            "cells": cells,
+                            "col_weights": weights
+                        })
                         continue
-                img = ctx.get_image(img_name, box)      # zip image, else crop from PDF
+
+                img = ctx.get_image(img_name, box)
+
                 if img is not None:
-                    elements.append({"type": "image", "page": page_no, "layer": layer,
-                                     "image": img, **geom})
+                    elements.append({
+                        "type": "image",
+                        "page": page_no,
+                        "layer": layer,
+                        "image": img,
+                        **geom
+                    })
+
+                    # Extract captions attached to this image block
+                    caption_items = _caption_records(blk.get("captions"))
+
+                    for caption_text, caption_bbox in caption_items:
+                        caption_text = caption_text.strip()
+
+                        if not caption_text:
+                            continue
+
+                        elements.append({
+                            "type": "text",
+                            "page": page_no,
+                            "layer": layer,
+                            "text": caption_text,
+                            "x": geom["x"],
+                            "y": geom["y"] + geom["height"] + 3,
+                            "width": geom["width"],
+                            "height": 14,
+                            "heading": None,
+                            "bold": False
+                        })
+
+                        print(f"IMAGE CAPTION ADDED: {caption_text}")
+
                 elif text:
-                    elements.append({"type": "text", "page": page_no, "layer": layer,
-                                     "text": text, "heading": None, "bold": False, **geom})
+                    elements.append({
+                        "type": "text",
+                        "page": page_no,
+                        "layer": layer,
+                        "text": text,
+                        "heading": None,
+                        "bold": False,
+                        **geom
+                    })
+
                 continue
 
 
